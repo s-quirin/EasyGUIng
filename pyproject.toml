@@ -1,0 +1,26 @@
+[project]
+name = "EasyGUIng"
+version = "0.0.5"
+description = "A framework for providing mathematical models with a graphical user interface"
+readme = "README.md"
+authors = [
+  { name = "s-quirin" }
+]
+requires-python = "~=3.13.0"
+dependencies = [
+    "pyside6-essentials",
+    "matplotlib",
+    "pint",
+    "pyinstaller",
+]
+
+[dependency-groups]
+dev = []
+
+[tool.uv]
+package = false
+default-groups = "all"
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
