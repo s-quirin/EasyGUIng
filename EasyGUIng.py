@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-# coding: utf-8
 #
 # EasyGUIng - A GUI building tool for your mathematic model
 # Copyright (C) 2022-2024  s-quirin
@@ -18,10 +17,10 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 __Name__ = 'EasyGUIng'
-__Comment__ = 'A GUI building tool for your mathematic model'
+__Comment__ = 'A framework for providing mathematical models with a graphical user interface'
 __Author__ = 's-quirin'
-__Version__ = '0.0.4'
-__Date__ = '2024-09-30'
+__Version__ = '0.0.5'
+__Date__ = '2026-12-10'
 __License__ = 'LGPL-3.0-or-later'
 __Source__ = 'https://github.com/s-quirin/EasyGUIng'
 
@@ -35,50 +34,52 @@ SPACING = 12    # spacing between description box and calc/plot box
 MODEL_FOLDER = 'model'
 
 """Init"""
+import locale
 import logging
 import sys
+from importlib.machinery import SourceFileLoader  # dynamic module import
 from pathlib import Path
+
 # running in an executable bundle (True) or in a normal Python process (False)
 EXECUTABLE_BUNDLE = getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS')
 if EXECUTABLE_BUNDLE:
     DIRECTORY = Path(sys.executable).parent    # directory of executable
     # BUG: bugfixes and improvements for executables:
-    import matplotlib.backends.backend_pdf    # make the 'Save the figure -> pdf' work
+    import matplotlib.backends.backend_pdf  # make the 'Save the figure -> pdf' work
 else:
     DIRECTORY = Path(__file__).parent    # script directory
 # Get all model file paths (.py files in MODEL_FOLDER)
 g_modeldir = Path(DIRECTORY, MODEL_FOLDER)
 g_modelpath_gen = g_modeldir.glob('*.py')   # is generator (from .glob) -> use only once
 
-# Dynamic module import
-from importlib.machinery import SourceFileLoader
-
-# Localisation
-import locale
+# Localisation and Logging
 locale.setlocale(locale.LC_ALL, '')    # get locale from the environment
+logger = logging.getLogger(__Name__)    # use own logger to have source information
 
 # GUI
+# https://matplotlib.org/stable/gallery/user_interfaces/embedding_in_qt_sgskip.html
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_qtagg import FigureCanvas
+from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from PySide6 import QtCore as qtc
 from PySide6 import QtGui as qtg
 from PySide6 import QtSvgWidgets as qts
-from PySide6 import QtWidgets as qtw    # only PySide6-Essentials are used
-import matplotlib as mpl
-import matplotlib.pyplot as plt
-from matplotlib.backends.backend_qtagg import (
-    FigureCanvas, NavigationToolbar2QT as NavigationToolbar)
-# https://matplotlib.org/stable/gallery/user_interfaces/embedding_in_qt_sgskip.html
+from PySide6 import QtWidgets as qtw  # only PySide6-Essentials are used
+
 plt.rcParams['axes.formatter.use_locale'] = True    # plot localisation
 
 # Physical quantities
 import numpy as np
 import pint
+
 ureg = pint.UnitRegistry()
 ureg.autoconvert_offset_to_baseunit = True    # °C input without OffsetUnitCalculusError
 # See https://pint.readthedocs.io/en/stable/user/nonmult.html for guidance.
 ureg.setup_matplotlib()    # https://pint.readthedocs.io/en/stable/plotting.html
 ureg.formatter.default_format = '~P'    # f'{u:~P}' pint short pretty
 ureg.mpl_formatter = '{:~P}'    # pint short pretty for matplotlib
-Q_ = ureg.Quantity
+Q_ = ureg.Quantity # type: ignore
 
 # globals
 g_library_infos = ['Qt ' + qtc.QLibraryInfo.version().toString(),
@@ -134,6 +135,7 @@ class MainWidget(qtw.QTabWidget):
                 model = SourceFileLoader(name, str(p_)).load_module()
                 widget = PageWidget(model, name)
             except Exception as ex:
+                logger.exception()    # exception object is logged automatically
                 error(f'Error in {name}:\n{type(ex).__name__}: {ex}')
             else:
                 self.addTab(widget, name)
@@ -186,9 +188,9 @@ class MainWidget(qtw.QTabWidget):
         """Open window with program information"""
         table = (
             ('<h2>'+__Name__+'</h2>', 'v' + __Version__ + ', ' + __Date__),
-            tuple(),
+            (),
             (__Comment__, ),
-            tuple(),
+            (),
             ('Autor(en):', '<i>' + __Author__ + '</i>'),
             ('Lizenz:', __License__),
             ('Quelltext:', __Source__),
@@ -198,7 +200,7 @@ class MainWidget(qtw.QTabWidget):
 
 class PageWidget(qtw.QWidget):
     """A tab in the MainWidget containing all about the model"""
-    class ValidModel():
+    class ValidModel:
         def __init__(self, model, name: str):
             self.name = name
 
@@ -211,9 +213,9 @@ class PageWidget(qtw.QWidget):
             self.option['output'] = self.option.get('output', '')    # key required
 
             # Required
-            self.input = getattr(model, 'input')
-            self.plotX = str(getattr(model, 'plotX'))
-            self.calculate = getattr(model, 'calculate')
+            self.input = model.input
+            self.plotX = str(model.plotX)
+            self.calculate = model.calculate
             for k_, v_ in self.option.items():
                 if not v_ or type(v_) is not tuple:
                     self.option[k_] = (str(v_),)    # tuple with one item
@@ -238,8 +240,8 @@ class PageWidget(qtw.QWidget):
                     # a single entry is not a tuple, so make a tuple with one item
                     self.inputForOption[k_] = (v_[3],)
         # first entry of (min value, ..., max value) sets unit
-        self.qtysUnit = dict((k_, qtys[k_].dimensionality) for k_ in qtys)
-        self.option = dict((k_, model.option[k_][0]) for k_ in model.option)
+        self.qtysUnit = {k_: qtys[k_].dimensionality for k_ in qtys}
+        self.option = {k_: model.option[k_][0] for k_ in model.option}
         self.plotX = model.plotX
         self.calcModel = model.calculate
 
@@ -322,8 +324,8 @@ class PageWidget(qtw.QWidget):
         plotBox = qtw.QGroupBox('Diagramm')
         self.plotBoxLayout = qtw.QFormLayout(plotBox)
         self.plotInputs = {}
-        for k_ in qtys:
-            text = '; '.join([f'{q_}' for q_ in qtys[k_]])    # input delimiter
+        for k_, v_ in qtys.items():
+            text = '; '.join([f'{q_}' for q_ in v_])    # input delimiter
             ed = qtw.QLineEdit(text, toolTip=k_)
             ed.setPlaceholderText(text)
             ed.setClearButtonEnabled(True)
@@ -440,7 +442,7 @@ class PageWidget(qtw.QWidget):
         return r_
 
     def calc(self):
-        qty = dict((k_, q_[0]) for k_, q_ in self.calcInputQtys.items())
+        qty = {k_: q_[0] for k_, q_ in self.calcInputQtys.items()}
         y = self.calc_series(None, qty, self.option)
         y = y.item()    # possible 1d ndarray to scalar
         self.calcPoint = (qty , y)    # with all possible x values
@@ -448,7 +450,7 @@ class PageWidget(qtw.QWidget):
 
     def calc_series(self, x, qty: dict, opt: dict):
         """Pass a normalized data series (control variable x, parameters) to the model"""
-        qty = dict((k_, q_.to_base_units()) for k_, q_ in qty.items())
+        qty = {k_: q_.to_base_units() for k_, q_ in qty.items()}
         if self.plotX:
             qty[self.plotX] = np.atleast_1d(qty[self.plotX]) if x is None else x.to_base_units()
         # control variable is always an array that can be indexed
@@ -567,7 +569,7 @@ class PageWidget(qtw.QWidget):
 class ModelPlot(qtw.QWidget):
     """The plot part of the model's GUI"""
     
-    class PlotData():
+    class PlotData:
         def __init__(self, x, qty, opt):
             self.x = x
             self.qty = qty
@@ -622,6 +624,7 @@ class ModelPlot(qtw.QWidget):
         try:
             self.plot_pre()
         except Exception as ex:
+            logger.exception()    # exception object is logged automatically
             error(str(ex))
             self.parent().plot_isBusy(False)
         else:
@@ -658,12 +661,12 @@ class ModelPlot(qtw.QWidget):
         opt = parent.option
         for n_, p_ in enumerate(self.plots):
             # update plots if necessary
-            for f_ in family:
-                if len(family[f_]) == 1:
-                    qty[f_] = family[f_][0]
+            for f_, v_ in family.items():
+                if len(v_) == 1:
+                    qty[f_] = v_[0]
                 else:
-                    qty[f_] = family[f_][n_]
-            same = True if p_ else False
+                    qty[f_] = v_[n_]
+            same = bool(p_)
             same = np.equal(p_.opt, opt).all() if same else False    # opt equal
             same = np.equal(p_.qty, qty).all() if same else False    # qty equal
             same = np.equal(p_.x, x).all() if same and len(p_.x)==len(x) else False    # x equal
@@ -680,6 +683,7 @@ class ModelPlot(qtw.QWidget):
             for p_ in self.plots:
                 self.ax.plot(p_.x, p_.result, '-', label=self.legendText(p_.qty))
         except Exception as ex:
+            logger.exception()    # exception object is logged automatically
             error(f'Fehler in Modellrückgabe:\n{type(ex).__name__}: {ex}')
         else:
             self.ax.set_xlabel(f"{self.parent().plotX} ({self.ax.xaxis.get_units()})")
@@ -699,7 +703,7 @@ class ModelPlot(qtw.QWidget):
 
     def markExtremum(self, *markMinMax: qtc.Qt.CheckState):
         gid = 'extrema'    # gid: custom id
-        if set(markMinMax) == set([qtc.Qt.Unchecked]):    # all Unchecked
+        if set(markMinMax) == {qtc.Qt.Unchecked}:    # all Unchecked
             return
         align = ('top', 'bottom')    # verticalalignment of min and max label
         funcs = (np.argmin, np.argmax)
@@ -773,7 +777,7 @@ class DimensionalityException(Exception):
         return str(self.units)
 
 def error(message: str):
-    logging.error(message)
+    logger.error(message)
     g_mainWindow.statusBar().showMessage(f'Fehler: {message}')
     qtw.QMessageBox.critical(qtw.QApplication.activeWindow(), 'Error', message)
 
@@ -785,8 +789,8 @@ if __name__ == '__main__':
         try:
             window = MainWindow()
             window.show()
-        except Exception as ex:
-            logging.exception(ex)
+        except Exception:
+            logger.exception()    # exception object is logged automatically
             print('\nClose the console window to terminate.')
     else:
         window = MainWindow()
